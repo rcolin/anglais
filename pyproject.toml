@@ -1,0 +1,18 @@
+[project]
+name = "anglais"
+version = "0.1.0"
+description = "Application TUI pour réviser les verbes irréguliers anglais"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.85.0",
+]
+
+[project.scripts]
+anglais = "verbs_tui:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["verbs_tui"]
