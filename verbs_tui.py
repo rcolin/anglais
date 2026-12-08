@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import random
+import shutil
+import subprocess
+import threading
 from dataclasses import dataclass
 
 from textual.app import App, ComposeResult
@@ -193,6 +196,7 @@ class IrregularVerbsApp(App):
 
     BINDINGS = [
         ("space", "reveal", "Afficher solution"),
+        ("l", "speak", "Lire en anglais"),
         ("o", "answer_yes", "Oui (connu)"),
         ("y", "answer_yes", "Oui (connu)"),
         ("n", "answer_no", "Non (à revoir)"),
@@ -209,6 +213,7 @@ class IrregularVerbsApp(App):
         random.shuffle(self.remaining)
         self.current_verb: IrregularVerb | None = self.remaining[0] if self.remaining else None
         self.completed_count: int = 0
+        self._speech_request_id = 0
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -276,7 +281,7 @@ class IrregularVerbsApp(App):
         french_word.update(f"« {v.french} »")
         spoken_hint.update(
             f"Catégorie : [italic #94a3b8]{v.category}[/italic #94a3b8] — "
-            "Réfléchis et dis les conjugaisons à l'oral."
+            "Réfléchis puis écoute ou dis les conjugaisons à l'oral."
         )
 
         if not self.revealed:
@@ -294,6 +299,7 @@ class IrregularVerbsApp(App):
 
         bottom_help.update(
             f"[bold #38bdf8]ESPACE[/bold #38bdf8] : Afficher la solution   |   "
+            f"[bold #38bdf8]L[/bold #38bdf8] : Lire en anglais   |   "
             f"Connu ? [bold #4ade80]O[/bold #4ade80] Oui / [bold #f87171]N[/bold #f87171] Non   |   "
             f"Restants : [bold #facc15]{rem_count}[/bold #facc15]   |   "
             f"[bold #f87171]Q[/bold #f87171] / [bold #f87171]Ctrl+C[/bold #f87171] : Quitter"
@@ -304,6 +310,49 @@ class IrregularVerbsApp(App):
             self.revealed = True
             self.feedback = ""
             self._refresh_ui()
+            self.action_speak()
+
+    def action_speak(self) -> None:
+        if self.revealed and self.current_verb is not None:
+            self._speak_verb(self.current_verb)
+
+    def _speak_verb(self, verb: IrregularVerb) -> None:
+        speech_engine = shutil.which("spd-say")
+        if speech_engine is not None:
+            command_prefix = [speech_engine, "-l", "en", "-w"]
+        else:
+            speech_engine = shutil.which("say")
+            if speech_engine is None:
+                return
+            command_prefix = [speech_engine]
+
+        def spoken_form(form: str) -> str:
+            return form.replace(" / ", " or ").replace("/", " or ")
+
+        text = (
+            f"{spoken_form(verb.base)}, "
+            f"{spoken_form(verb.preterite)}, "
+            f"{spoken_form(verb.past_participle)}."
+        )
+        self._speech_request_id += 1
+        request_id = self._speech_request_id
+
+        def speak() -> None:
+            if request_id != self._speech_request_id:
+                return
+            try:
+                subprocess.run(
+                    [*command_prefix, text],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=30,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+        threading.Thread(target=speak, daemon=True).start()
 
     def action_answer_yes(self) -> None:
         if self.current_verb is None or not self.revealed:
