@@ -197,6 +197,7 @@ class IrregularVerbsApp(App):
     BINDINGS = [
         ("space", "reveal", "Afficher solution"),
         ("l", "speak", "Lire en anglais"),
+        ("m", "toggle_mute", "Activer/désactiver la diction"),
         ("o", "answer_yes", "Oui (connu)"),
         ("y", "answer_yes", "Oui (connu)"),
         ("n", "answer_no", "Non (à revoir)"),
@@ -214,6 +215,7 @@ class IrregularVerbsApp(App):
         self.current_verb: IrregularVerb | None = self.remaining[0] if self.remaining else None
         self.completed_count: int = 0
         self._speech_request_id = 0
+        self.muted = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -300,6 +302,8 @@ class IrregularVerbsApp(App):
         bottom_help.update(
             f"[bold #38bdf8]ESPACE[/bold #38bdf8] : Afficher la solution   |   "
             f"[bold #38bdf8]L[/bold #38bdf8] : Lire en anglais   |   "
+            f"[bold #facc15]M[/bold #facc15] : Diction "
+            f"{'MUETTE' if self.muted else 'activée'}   |   "
             f"Connu ? [bold #4ade80]O[/bold #4ade80] Oui / [bold #f87171]N[/bold #f87171] Non   |   "
             f"Restants : [bold #facc15]{rem_count}[/bold #facc15]   |   "
             f"[bold #f87171]Q[/bold #f87171] / [bold #f87171]Ctrl+C[/bold #f87171] : Quitter"
@@ -313,10 +317,18 @@ class IrregularVerbsApp(App):
             self.action_speak()
 
     def action_speak(self) -> None:
-        if self.revealed and self.current_verb is not None:
+        if not self.muted and self.revealed and self.current_verb is not None:
             self._speak_verb(self.current_verb)
 
+    def action_toggle_mute(self) -> None:
+        self.muted = not self.muted
+        state = "désactivée" if self.muted else "activée"
+        self.feedback = f"[bold #38bdf8]Diction {state}.[/bold #38bdf8]"
+        self._refresh_ui()
+
     def _speak_verb(self, verb: IrregularVerb) -> None:
+        if self.muted:
+            return
         speech_engine = shutil.which("spd-say")
         if speech_engine is not None:
             command_prefix = [speech_engine, "-l", "en", "-w"]
