@@ -626,6 +626,17 @@ struct App {
     speech_request_id: Arc<AtomicU64>,
 }
 
+fn speech_text(verb: Verb) -> String {
+    format!(
+        "{}, {}, {}.",
+        verb.base.replace(" / ", " or ").replace('/', " or "),
+        verb.preterite.replace(" / ", " or ").replace('/', " or "),
+        verb.past_participle
+            .replace(" / ", " or ")
+            .replace('/', " or ")
+    )
+}
+
 impl App {
     fn new() -> Self {
         let mut remaining = VERBS.to_vec();
@@ -667,14 +678,7 @@ impl App {
         if !self.revealed {
             return;
         }
-        let text = format!(
-            "{}, {}, {}.",
-            verb.base.replace(" / ", " or ").replace('/', " or "),
-            verb.preterite.replace(" / ", " or ").replace('/', " or "),
-            verb.past_participle
-                .replace(" / ", " or ")
-                .replace('/', " or ")
-        );
+        let text = speech_text(verb);
         let id = self.speech_request_id.fetch_add(1, Ordering::SeqCst) + 1;
         let counter = Arc::clone(&self.speech_request_id);
         thread::spawn(move || {
@@ -930,4 +934,195 @@ fn main() -> io::Result<()> {
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     terminal.show_cursor()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn app_with(verbs: &[Verb]) -> App {
+        App {
+            remaining: verbs.to_vec(),
+            current: verbs.first().copied(),
+            revealed: false,
+            completed: 0,
+            muted: true,
+            feedback: String::new(),
+            speech_request_id: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    #[test]
+    fn verb_catalog_is_complete_and_unique() {
+        assert!(!VERBS.is_empty());
+        for verb in VERBS {
+            assert!(matches!(
+                verb.category,
+                "3 formes identiques"
+                    | "2 formes identiques"
+                    | "3 formes différentes"
+                    | "Prétérit = Participe passé"
+            ));
+            assert!(!verb.french.is_empty());
+            assert!(!verb.base.is_empty());
+            assert!(!verb.preterite.is_empty());
+            assert!(!verb.past_participle.is_empty());
+        }
+        assert_eq!(
+            VERBS
+                .iter()
+                .map(|verb| verb.base)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            VERBS.len()
+        );
+    }
+
+    #[test]
+    fn new_app_starts_with_all_verbs_and_is_muted() {
+        let app = App::new();
+        assert_eq!(app.remaining.len(), VERBS.len());
+        assert!(app.current.is_some());
+        assert_eq!(app.completed, 0);
+        assert!(!app.revealed);
+        assert!(app.muted);
+        assert!(app.feedback.is_empty());
+    }
+
+    #[test]
+    fn reveal_only_changes_an_unrevealed_card() {
+        let mut app = app_with(&VERBS[..1]);
+        app.reveal();
+        assert!(app.revealed);
+        assert!(app.feedback.is_empty());
+        app.reveal();
+        assert!(app.revealed);
+    }
+
+    #[test]
+    fn reveal_does_nothing_without_a_current_verb() {
+        let mut app = app_with(&[]);
+        app.reveal();
+        assert!(!app.revealed);
+    }
+
+    #[test]
+    fn answer_yes_requires_revealed_card() {
+        let mut app = app_with(&VERBS[..2]);
+        app.answer_yes();
+        assert_eq!(app.remaining.len(), 2);
+        assert_eq!(app.completed, 0);
+    }
+
+    #[test]
+    fn answer_yes_removes_the_known_verb() {
+        let mut app = app_with(&VERBS[..2]);
+        let known = app.current.unwrap();
+        app.reveal();
+        app.answer_yes();
+        assert_eq!(app.remaining.len(), 1);
+        assert_eq!(app.completed, 1);
+        assert!(!app.revealed);
+        assert!(app.feedback.contains("retiré"));
+        assert!(!app.remaining.iter().any(|verb| verb.base == known.base));
+    }
+
+    #[test]
+    fn answer_yes_finishes_when_last_verb_is_removed() {
+        let mut app = app_with(&VERBS[..1]);
+        app.reveal();
+        app.answer_yes();
+        assert!(app.remaining.is_empty());
+        assert!(app.current.is_none());
+        assert_eq!(app.completed, 1);
+    }
+
+    #[test]
+    fn answer_no_keeps_verb_and_tries_to_pick_another() {
+        let mut app = app_with(&VERBS[..3]);
+        let missed = app.current.unwrap();
+        app.reveal();
+        app.answer_no();
+        assert_eq!(app.remaining.len(), 3);
+        assert!(!app.revealed);
+        assert!(app.feedback.contains("reste"));
+        assert_ne!(app.current.unwrap().base, missed.base);
+    }
+
+    #[test]
+    fn answer_no_only_card_remains_current() {
+        let mut app = app_with(&VERBS[..1]);
+        app.reveal();
+        app.answer_no();
+        assert_eq!(app.remaining.len(), 1);
+        assert_eq!(app.current.unwrap().base, VERBS[0].base);
+    }
+
+    #[test]
+    fn answer_no_requires_revealed_card() {
+        let mut app = app_with(&VERBS[..2]);
+        app.answer_no();
+        assert_eq!(app.remaining.len(), 2);
+        assert!(app.feedback.is_empty());
+    }
+
+    #[test]
+    fn restart_restores_the_full_session() {
+        let mut app = app_with(&VERBS[..1]);
+        app.completed = 12;
+        app.revealed = true;
+        app.feedback = "ancien message".to_string();
+        app.restart();
+        assert_eq!(app.remaining.len(), VERBS.len());
+        assert_eq!(app.completed, 0);
+        assert!(!app.revealed);
+        assert!(app.current.is_some());
+        assert_eq!(app.feedback, "Nouvelle session démarrée !");
+    }
+
+    #[test]
+    fn pick_next_with_no_candidates_clears_current() {
+        let mut app = app_with(&[]);
+        app.pick_next(None);
+        assert!(app.current.is_none());
+    }
+
+    #[test]
+    fn mute_toggle_is_reversible() {
+        let mut app = app_with(&VERBS[..1]);
+        assert!(app.muted);
+        app.muted = !app.muted;
+        assert!(!app.muted);
+        app.muted = !app.muted;
+        assert!(app.muted);
+    }
+
+    #[test]
+    fn speech_text_replaces_slashes_and_adds_period() {
+        let verb = Verb {
+            french: "test",
+            base: "be / become",
+            preterite: "was/were",
+            past_participle: "been",
+            category: "test",
+        };
+        assert_eq!(speech_text(verb), "be or become, was or were, been.");
+    }
+
+    #[test]
+    fn ui_displays_masked_card_and_completion_screen() {
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        let app = app_with(&VERBS[..1]);
+        terminal.draw(|frame| ui(frame, &app)).unwrap();
+        let content = terminal.backend_mut().buffer().content();
+        let rendered = content.iter().map(|cell| cell.symbol()).collect::<String>();
+        assert!(rendered.contains("Conjugaisons masquées"));
+
+        let completed = app_with(&[]);
+        terminal.draw(|frame| ui(frame, &completed)).unwrap();
+        let content = terminal.backend_mut().buffer().content();
+        let rendered = content.iter().map(|cell| cell.symbol()).collect::<String>();
+        assert!(rendered.contains("Tous les verbes ont été validés"));
+    }
 }
