@@ -620,10 +620,18 @@ struct App {
     remaining: Vec<Verb>,
     current: Option<Verb>,
     revealed: bool,
+    answers: [String; 2],
+    focused_answer: usize,
     completed: usize,
     muted: bool,
     feedback: String,
     speech_request_id: Arc<AtomicU64>,
+}
+
+fn matches_form(answer: &str, expected: &str) -> bool {
+    expected
+        .split('/')
+        .any(|alternative| alternative.trim().eq_ignore_ascii_case(answer.trim()))
 }
 
 fn speech_text(verb: Verb) -> String {
@@ -646,6 +654,8 @@ impl App {
             remaining,
             current,
             revealed: false,
+            answers: [String::new(), String::new()],
+            focused_answer: 0,
             completed: 0,
             muted: true,
             feedback: String::new(),
@@ -659,15 +669,52 @@ impl App {
         self.current = self.remaining.first().copied();
         self.completed = 0;
         self.revealed = false;
+        self.answers = [String::new(), String::new()];
+        self.focused_answer = 0;
         self.feedback = "Nouvelle session démarrée !".to_string();
     }
 
     fn reveal(&mut self) {
         if self.current.is_some() && !self.revealed {
             self.revealed = true;
-            self.feedback.clear();
+            self.feedback = "Solution affichée sans réponse.".to_string();
             self.speak();
         }
+    }
+
+    fn submit_answer(&mut self) {
+        if self.revealed {
+            return;
+        }
+        let Some(verb) = self.current else { return };
+        if self.answers.iter().any(|answer| answer.trim().is_empty()) {
+            self.feedback = "Renseigne les deux formes avant de valider.".to_string();
+            return;
+        }
+        let correct = matches_form(&self.answers[0], verb.preterite)
+            && matches_form(&self.answers[1], verb.past_participle);
+        self.revealed = true;
+        self.feedback = if correct {
+            "Bonne réponse ! Appuie sur Entrée pour continuer.".to_string()
+        } else {
+            "À revoir : compare ta réponse avec la solution.".to_string()
+        };
+        self.speak();
+    }
+
+    fn advance(&mut self) {
+        if !self.revealed {
+            return;
+        }
+        if let Some(current) = self.current {
+            self.remaining.retain(|verb| verb.base != current.base);
+            self.completed += 1;
+        }
+        self.current = self.remaining.choose(&mut rng()).copied();
+        self.revealed = false;
+        self.answers = [String::new(), String::new()];
+        self.focused_answer = 0;
+        self.feedback.clear();
     }
 
     fn speak(&mut self) {
@@ -691,50 +738,6 @@ impl App {
                 let _ = Command::new(engine).arg(&text).spawn();
             }
         });
-    }
-
-    fn answer_yes(&mut self) {
-        if !self.revealed {
-            return;
-        }
-        if let Some(known) = self.current {
-            self.remaining.retain(|verb| verb.base != known.base);
-            self.completed += 1;
-            self.feedback = format!("✔ « {} » retiré de la liste à réviser.", known.base);
-        }
-        self.revealed = false;
-        self.pick_next(None);
-    }
-
-    fn answer_no(&mut self) {
-        if !self.revealed {
-            return;
-        }
-        if let Some(missed) = self.current {
-            self.feedback = format!("↻ « {} » reste dans la liste à réviser.", missed.base);
-            self.pick_next(Some(missed));
-        }
-        self.revealed = false;
-    }
-
-    fn pick_next(&mut self, exclude: Option<Verb>) {
-        if self.remaining.is_empty() {
-            self.current = None;
-        } else if let Some(excluded) = exclude {
-            let candidates: Vec<_> = self
-                .remaining
-                .iter()
-                .copied()
-                .filter(|verb| verb.base != excluded.base)
-                .collect();
-            self.current = if candidates.is_empty() {
-                self.remaining.first().copied()
-            } else {
-                candidates.choose(&mut rng()).copied()
-            };
-        } else {
-            self.current = self.remaining.first().copied();
-        }
     }
 }
 
@@ -781,7 +784,8 @@ fn ui(frame: &mut Frame, app: &App) {
     let rows = Layout::vertical([
         Constraint::Length(2),
         Constraint::Length(2),
-        Constraint::Length(4),
+        Constraint::Length(2),
+        Constraint::Length(2),
         Constraint::Length(2),
         Constraint::Length(2),
     ])
@@ -804,57 +808,78 @@ fn ui(frame: &mut Frame, app: &App) {
                 .style(Style::new().fg(Color::White).add_modifier(Modifier::BOLD)),
             rows[1],
         );
-        let category = format!(
-            "Catégorie : {} — Réfléchis puis écoute ou dis les conjugaisons à l'oral.",
-            verb.category
-        );
         frame.render_widget(
-            Paragraph::new(category).alignment(Alignment::Center),
+            Paragraph::new(format!("Catégorie : {}", verb.category)).alignment(Alignment::Center),
             rows[2],
         );
         if app.revealed {
-            let solution = Line::from(vec![
-                Span::raw("Base verbale : "),
-                Span::styled(
-                    verb.base,
-                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("   •   Prétérit : "),
-                Span::styled(
-                    verb.preterite,
-                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("   •   Participe passé : "),
-                Span::styled(
-                    verb.past_participle,
-                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
-                ),
-            ]);
             frame.render_widget(
-                Paragraph::new(solution)
-                    .alignment(Alignment::Center)
-                    .wrap(Wrap { trim: true }),
+                Paragraph::new(Line::from(vec![
+                    Span::raw("Prétérit : "),
+                    Span::styled(
+                        verb.preterite,
+                        Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                    ),
+                ]))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true }),
                 rows[3],
             );
             frame.render_widget(
-                Paragraph::new("Connaissais-tu ce verbe ?  (O = Oui, retirer  /  N = Non, garder)")
+                Paragraph::new(Line::from(vec![
+                    Span::raw("Participe passé : "),
+                    Span::styled(
+                        verb.past_participle,
+                        Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                    ),
+                ]))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true }),
+                rows[4],
+            );
+            frame.render_widget(
+                Paragraph::new("Appuie sur Entrée pour passer au verbe suivant.")
                     .alignment(Alignment::Center)
                     .style(Style::new().fg(Color::Yellow)),
-                rows[4],
+                rows[5],
             );
         } else {
             frame.render_widget(
+                Paragraph::new(app.answers[0].as_str())
+                    .block(Block::default().borders(Borders::ALL).title("Prétérit"))
+                    .style(if app.focused_answer == 0 {
+                        Style::new().fg(Color::Yellow)
+                    } else {
+                        Style::new().fg(Color::DarkGray)
+                    }),
+                rows[3],
+            );
+            frame.render_widget(
+                Paragraph::new(app.answers[1].as_str())
+                    .block(
+                        Block::default()
+                            .borders(Borders::ALL)
+                            .title("Participe passé"),
+                    )
+                    .style(if app.focused_answer == 1 {
+                        Style::new().fg(Color::Yellow)
+                    } else {
+                        Style::new().fg(Color::DarkGray)
+                    }),
+                rows[4],
+            );
+            frame.render_widget(
                 Paragraph::new(
-                    "Conjugaisons masquées — appuie sur ESPACE pour afficher la solution.",
+                    "Tab : changer de champ   |   Entrée : vérifier   |   Espace : afficher",
                 )
                 .alignment(Alignment::Center)
                 .style(Style::new().fg(Color::DarkGray)),
-                rows[3],
+                rows[5],
             );
         }
     } else {
         frame.render_widget(
-            Paragraph::new("🎉 Bravo ! Tous les verbes ont été validés !")
+            Paragraph::new("🎉 Bravo ! Tous les verbes de la session ont été révisés !")
                 .alignment(Alignment::Center)
                 .style(Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)),
             rows[1],
@@ -873,7 +898,7 @@ fn ui(frame: &mut Frame, app: &App) {
     }
 
     let help = format!(
-        "ESPACE : Afficher   |   L : Lire   |   M : Diction {}   |   O/N : Connu/À revoir   |   R : Recommencer   |   Q : Quitter",
+        "L : Lire   |   M : Diction {}   |   F5 : Recommencer   |   Q : Quitter / Échap : Quitter",
         if app.muted { "muette" } else { "activée" }
     );
     frame.render_widget(
@@ -900,32 +925,50 @@ fn main() -> io::Result<()> {
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
         {
-            match key.code {
-                KeyCode::Char(' ') => app.reveal(),
-                KeyCode::Char('l') | KeyCode::Char('L') => app.speak(),
-                KeyCode::Char('m') | KeyCode::Char('M') => {
-                    app.muted = !app.muted;
-                    app.feedback = if app.muted {
-                        "Diction désactivée.".to_string()
-                    } else {
-                        "Diction activée.".to_string()
-                    };
-                }
-                KeyCode::Char('o')
-                | KeyCode::Char('O')
-                | KeyCode::Char('y')
-                | KeyCode::Char('Y') => app.answer_yes(),
-                KeyCode::Char('n') | KeyCode::Char('N') => app.answer_no(),
-                KeyCode::Char('r') | KeyCode::Char('R') => app.restart(),
-                KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => break,
-                KeyCode::Char('c')
-                    if key
+            if key.code == KeyCode::Esc
+                || (key.code == KeyCode::Char('c')
+                    && key
                         .modifiers
-                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
-                {
-                    break;
+                        .contains(crossterm::event::KeyModifiers::CONTROL))
+                || key.code == KeyCode::Char('q')
+                || key.code == KeyCode::Char('Q')
+            {
+                break;
+            }
+            if app.revealed {
+                match key.code {
+                    KeyCode::Enter => app.advance(),
+                    KeyCode::Char('l') | KeyCode::Char('L') => app.speak(),
+                    KeyCode::Char('m') | KeyCode::Char('M') => {
+                        app.muted = !app.muted;
+                        app.feedback = if app.muted {
+                            "Diction désactivée.".to_string()
+                        } else {
+                            "Diction activée.".to_string()
+                        };
+                    }
+                    KeyCode::F(5) => app.restart(),
+                    _ => {}
                 }
-                _ => {}
+            } else {
+                match key.code {
+                    KeyCode::Enter => app.submit_answer(),
+                    KeyCode::Tab => app.focused_answer = (app.focused_answer + 1) % 2,
+                    KeyCode::Backspace => {
+                        app.answers[app.focused_answer].pop();
+                    }
+                    KeyCode::Char(' ') => app.reveal(),
+                    KeyCode::Char(character)
+                        if !key.modifiers.intersects(
+                            crossterm::event::KeyModifiers::CONTROL
+                                | crossterm::event::KeyModifiers::ALT,
+                        ) =>
+                    {
+                        app.answers[app.focused_answer].push(character);
+                        app.feedback.clear();
+                    }
+                    _ => {}
+                }
             }
         }
     }
@@ -946,6 +989,8 @@ mod tests {
             remaining: verbs.to_vec(),
             current: verbs.first().copied(),
             revealed: false,
+            answers: [String::new(), String::new()],
+            focused_answer: 0,
             completed: 0,
             muted: true,
             feedback: String::new(),
@@ -995,7 +1040,7 @@ mod tests {
         let mut app = app_with(&VERBS[..1]);
         app.reveal();
         assert!(app.revealed);
-        assert!(app.feedback.is_empty());
+        assert!(app.feedback.contains("sans réponse"));
         app.reveal();
         assert!(app.revealed);
     }
@@ -1008,63 +1053,61 @@ mod tests {
     }
 
     #[test]
-    fn answer_yes_requires_revealed_card() {
-        let mut app = app_with(&VERBS[..2]);
-        app.answer_yes();
-        assert_eq!(app.remaining.len(), 2);
-        assert_eq!(app.completed, 0);
+    fn form_comparison_accepts_case_and_slash_variants() {
+        assert!(matches_form("WAS", "was / were"));
+        assert!(matches_form(" dreamed ", "dreamt / dreamed"));
+        assert!(!matches_form("dream", "dreamt / dreamed"));
     }
 
     #[test]
-    fn answer_yes_removes_the_known_verb() {
+    fn submit_requires_both_forms() {
+        let mut app = app_with(&VERBS[..1]);
+        app.answers[0] = "cost".to_string();
+        app.submit_answer();
+        assert!(!app.revealed);
+        assert!(app.feedback.contains("deux formes"));
+    }
+
+    #[test]
+    fn submit_reveals_correct_answers() {
+        let mut app = app_with(&VERBS[..1]);
+        app.answers = ["cost".to_string(), "COST".to_string()];
+        app.submit_answer();
+        assert!(app.revealed);
+        assert!(app.feedback.contains("Bonne réponse"));
+    }
+
+    #[test]
+    fn submit_reveals_incorrect_answers() {
+        let mut app = app_with(&VERBS[..1]);
+        app.answers = ["wrong".to_string(), "wrong".to_string()];
+        app.submit_answer();
+        assert!(app.revealed);
+        assert!(app.feedback.contains("À revoir"));
+    }
+
+    #[test]
+    fn advance_requires_a_revealed_answer_and_resets_inputs() {
         let mut app = app_with(&VERBS[..2]);
-        let known = app.current.unwrap();
-        app.reveal();
-        app.answer_yes();
+        app.answers = ["cut".to_string(), "cut".to_string()];
+        app.advance();
+        assert_eq!(app.remaining.len(), 2);
+        app.submit_answer();
+        app.advance();
         assert_eq!(app.remaining.len(), 1);
         assert_eq!(app.completed, 1);
         assert!(!app.revealed);
-        assert!(app.feedback.contains("retiré"));
-        assert!(!app.remaining.iter().any(|verb| verb.base == known.base));
+        assert_eq!(app.answers, ["".to_string(), "".to_string()]);
     }
 
     #[test]
-    fn answer_yes_finishes_when_last_verb_is_removed() {
+    fn advance_finishes_after_the_last_card() {
         let mut app = app_with(&VERBS[..1]);
         app.reveal();
-        app.answer_yes();
+        app.advance();
         assert!(app.remaining.is_empty());
         assert!(app.current.is_none());
         assert_eq!(app.completed, 1);
-    }
-
-    #[test]
-    fn answer_no_keeps_verb_and_tries_to_pick_another() {
-        let mut app = app_with(&VERBS[..3]);
-        let missed = app.current.unwrap();
-        app.reveal();
-        app.answer_no();
-        assert_eq!(app.remaining.len(), 3);
-        assert!(!app.revealed);
-        assert!(app.feedback.contains("reste"));
-        assert_ne!(app.current.unwrap().base, missed.base);
-    }
-
-    #[test]
-    fn answer_no_only_card_remains_current() {
-        let mut app = app_with(&VERBS[..1]);
-        app.reveal();
-        app.answer_no();
-        assert_eq!(app.remaining.len(), 1);
-        assert_eq!(app.current.unwrap().base, VERBS[0].base);
-    }
-
-    #[test]
-    fn answer_no_requires_revealed_card() {
-        let mut app = app_with(&VERBS[..2]);
-        app.answer_no();
-        assert_eq!(app.remaining.len(), 2);
-        assert!(app.feedback.is_empty());
     }
 
     #[test]
@@ -1078,14 +1121,8 @@ mod tests {
         assert_eq!(app.completed, 0);
         assert!(!app.revealed);
         assert!(app.current.is_some());
+        assert_eq!(app.answers, ["".to_string(), "".to_string()]);
         assert_eq!(app.feedback, "Nouvelle session démarrée !");
-    }
-
-    #[test]
-    fn pick_next_with_no_candidates_clears_current() {
-        let mut app = app_with(&[]);
-        app.pick_next(None);
-        assert!(app.current.is_none());
     }
 
     #[test]
@@ -1117,12 +1154,19 @@ mod tests {
         terminal.draw(|frame| ui(frame, &app)).unwrap();
         let content = terminal.backend_mut().buffer().content();
         let rendered = content.iter().map(|cell| cell.symbol()).collect::<String>();
-        assert!(rendered.contains("Conjugaisons masquées"));
+        assert!(rendered.contains("Prétérit"));
 
-        let completed = app_with(&[]);
+        let mut completed = app_with(&VERBS[..1]);
+        completed.reveal();
         terminal.draw(|frame| ui(frame, &completed)).unwrap();
         let content = terminal.backend_mut().buffer().content();
         let rendered = content.iter().map(|cell| cell.symbol()).collect::<String>();
-        assert!(rendered.contains("Tous les verbes ont été validés"));
+        assert!(rendered.contains("cost"));
+
+        completed.advance();
+        terminal.draw(|frame| ui(frame, &completed)).unwrap();
+        let content = terminal.backend_mut().buffer().content();
+        let rendered = content.iter().map(|cell| cell.symbol()).collect::<String>();
+        assert!(rendered.contains("ont été révisés"));
     }
 }

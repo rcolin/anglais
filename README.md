@@ -1,6 +1,6 @@
 # Anglais
 
-Application Rust en terminal pour réviser les verbes irréguliers anglais : affiche une traduction française, révèle les trois formes et peut les lire à voix haute.
+Application Rust en terminal pour réviser les verbes irréguliers anglais : affiche une traduction française, fait saisir le prétérit et le participe passé, puis corrige la réponse. Les formes peuvent aussi être lues à voix haute.
 
 ## Lancer l'application
 
@@ -14,10 +14,11 @@ La lecture à voix haute nécessite `spd-say` (Linux) ou `say` (macOS). Sans mot
 
 | Touche | Action |
 | --- | --- |
-| `Espace` | Révéler les formes et les lire si la diction est activée |
-| `L` | Lire les formes en anglais |
-| `M` | Activer ou couper la diction |
-| `O` ou `Y` | Verbe connu : le retirer de la révision |
-| `N` | À revoir : le conserver dans la liste |
-| `R` | Recommencer la session |
-| `Q` | Quitter |
+| Saisie | Entrer la réponse dans le champ actif |
+| `Tab` | Passer du prétérit au participe passé |
+| `Entrée` | Vérifier la réponse, puis passer au verbe suivant |
+| `Espace` | Révéler la solution sans répondre |
+| `L` | Lire les formes en anglais après révélation |
+| `M` | Activer ou couper la diction après révélation |
+| `F5` | Recommencer la session |
+| `Q`, `Échap` ou `Ctrl+C` | Quitter |
