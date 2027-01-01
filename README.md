@@ -1,14 +1,11 @@
 # Anglais
 
-Petite application en terminal pour réviser les verbes irréguliers anglais : affiche une traduction française, révèle les trois formes et peut les lire à voix haute.
+Application Rust en terminal pour réviser les verbes irréguliers anglais : affiche une traduction française, révèle les trois formes et peut les lire à voix haute.
 
 ## Lancer l'application
 
-Installez [uv](https://docs.astral.sh/uv/), puis depuis le dossier du projet :
-
 ```bash
-uv sync
-uv run anglais
+cargo run --release
 ```
 
 La lecture à voix haute nécessite `spd-say` (Linux) ou `say` (macOS). Sans moteur vocal, l'application reste utilisable en mode silencieux.

@@ -1,0 +1,933 @@
+use std::io;
+use std::process::Command;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
+use std::thread;
+
+use crossterm::{
+    event::{self, Event, KeyCode, KeyEventKind},
+    execute,
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+};
+use rand::{
+    rng,
+    seq::{IndexedRandom, SliceRandom},
+};
+use ratatui::{
+    Frame,
+    layout::{Alignment, Constraint, Layout},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Paragraph, Wrap},
+};
+
+#[derive(Clone, Copy, Debug)]
+struct Verb {
+    french: &'static str,
+    base: &'static str,
+    preterite: &'static str,
+    past_participle: &'static str,
+    category: &'static str,
+}
+
+const VERBS: &[Verb] = &[
+    Verb {
+        french: "coûter",
+        base: "cost",
+        preterite: "cost",
+        past_participle: "cost",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "couper",
+        base: "cut",
+        preterite: "cut",
+        past_participle: "cut",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "taper",
+        base: "hit",
+        preterite: "hit",
+        past_participle: "hit",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "blesser, faire mal",
+        base: "hurt",
+        preterite: "hurt",
+        past_participle: "hurt",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "laisser",
+        base: "let",
+        preterite: "let",
+        past_participle: "let",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "mettre, poser",
+        base: "put",
+        preterite: "put",
+        past_participle: "put",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "lire",
+        base: "read",
+        preterite: "read",
+        past_participle: "read",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "placer, installer",
+        base: "set",
+        preterite: "set",
+        past_participle: "set",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "fermer",
+        base: "shut",
+        preterite: "shut",
+        past_participle: "shut",
+        category: "3 formes identiques",
+    },
+    Verb {
+        french: "apporter",
+        base: "bring",
+        preterite: "brought",
+        past_participle: "brought",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "construire",
+        base: "build",
+        preterite: "built",
+        past_participle: "built",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "acheter",
+        base: "buy",
+        preterite: "bought",
+        past_participle: "bought",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "attraper",
+        base: "catch",
+        preterite: "caught",
+        past_participle: "caught",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "rêver",
+        base: "dream",
+        preterite: "dreamt / dreamed",
+        past_participle: "dreamt / dreamed",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "nourrir",
+        base: "feed",
+        preterite: "fed",
+        past_participle: "fed",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "sentir (se), éprouver",
+        base: "feel",
+        preterite: "felt",
+        past_participle: "felt",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "battre (se), combattre",
+        base: "fight",
+        preterite: "fought",
+        past_participle: "fought",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "trouver",
+        base: "find",
+        preterite: "found",
+        past_participle: "found",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "obtenir",
+        base: "get",
+        preterite: "got",
+        past_participle: "got",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "accrocher, suspendre",
+        base: "hang",
+        preterite: "hung",
+        past_participle: "hung",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "avoir",
+        base: "have",
+        preterite: "had",
+        past_participle: "had",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "entendre",
+        base: "hear",
+        preterite: "heard",
+        past_participle: "heard",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "tenir",
+        base: "hold",
+        preterite: "held",
+        past_participle: "held",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "garder",
+        base: "keep",
+        preterite: "kept",
+        past_participle: "kept",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "mener, guider",
+        base: "lead",
+        preterite: "led",
+        past_participle: "led",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "apprendre",
+        base: "learn",
+        preterite: "learnt / learned",
+        past_participle: "learnt / learned",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "laisser, partir",
+        base: "leave",
+        preterite: "left",
+        past_participle: "left",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "prêter",
+        base: "lend",
+        preterite: "lent",
+        past_participle: "lent",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "perdre",
+        base: "lose",
+        preterite: "lost",
+        past_participle: "lost",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "faire, fabriquer",
+        base: "make",
+        preterite: "made",
+        past_participle: "made",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "signifier",
+        base: "mean",
+        preterite: "meant",
+        past_participle: "meant",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "rencontrer (se)",
+        base: "meet",
+        preterite: "met",
+        past_participle: "met",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "payer",
+        base: "pay",
+        preterite: "paid",
+        past_participle: "paid",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "dire",
+        base: "say",
+        preterite: "said",
+        past_participle: "said",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "envoyer",
+        base: "send",
+        preterite: "sent",
+        past_participle: "sent",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "être assis(e)",
+        base: "sit",
+        preterite: "sat",
+        past_participle: "sat",
+        category: "Prétérit = Participe passé",
+    },
+    Verb {
+        french: "devenir",
+        base: "become",
+        preterite: "became",
+        past_participle: "become",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "venir",
+        base: "come",
+        preterite: "came",
+        past_participle: "come",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "courir",
+        base: "run",
+        preterite: "ran",
+        past_participle: "run",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "dormir",
+        base: "sleep",
+        preterite: "slept",
+        past_participle: "slept",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "dépenser, passer du temps",
+        base: "spend",
+        preterite: "spent",
+        past_participle: "spent",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "être debout",
+        base: "stand",
+        preterite: "stood",
+        past_participle: "stood",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "balayer",
+        base: "sweep",
+        preterite: "swept",
+        past_participle: "swept",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "enseigner",
+        base: "teach",
+        preterite: "taught",
+        past_participle: "taught",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "dire, raconter",
+        base: "tell",
+        preterite: "told",
+        past_participle: "told",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "penser",
+        base: "think",
+        preterite: "thought",
+        past_participle: "thought",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "comprendre",
+        base: "understand",
+        preterite: "understood",
+        past_participle: "understood",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "gagner",
+        base: "win",
+        preterite: "won",
+        past_participle: "won",
+        category: "2 formes identiques",
+    },
+    Verb {
+        french: "être",
+        base: "be",
+        preterite: "was / were",
+        past_participle: "been",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "porter, supporter",
+        base: "bear",
+        preterite: "bore",
+        past_participle: "borne",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "commencer",
+        base: "begin",
+        preterite: "began",
+        past_participle: "begun",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "mordre",
+        base: "bite",
+        preterite: "bit",
+        past_participle: "bitten",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "casser",
+        base: "break",
+        preterite: "broke",
+        past_participle: "broken",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "choisir",
+        base: "choose",
+        preterite: "chose",
+        past_participle: "chosen",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "faire",
+        base: "do",
+        preterite: "did",
+        past_participle: "done",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "dessiner",
+        base: "draw",
+        preterite: "drew",
+        past_participle: "drawn",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "boire",
+        base: "drink",
+        preterite: "drank",
+        past_participle: "drunk",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "conduire",
+        base: "drive",
+        preterite: "drove",
+        past_participle: "driven",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "manger",
+        base: "eat",
+        preterite: "ate",
+        past_participle: "eaten",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "tomber",
+        base: "fall",
+        preterite: "fell",
+        past_participle: "fallen",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "voler",
+        base: "fly",
+        preterite: "flew",
+        past_participle: "flown",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "oublier",
+        base: "forget",
+        preterite: "forgot",
+        past_participle: "forgotten",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "donner",
+        base: "give",
+        preterite: "gave",
+        past_participle: "given",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "aller",
+        base: "go",
+        preterite: "went",
+        past_participle: "gone",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "grandir, pousser",
+        base: "grow",
+        preterite: "grew",
+        past_participle: "grown",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "cacher",
+        base: "hide",
+        preterite: "hid",
+        past_participle: "hidden",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "connaître, savoir",
+        base: "know",
+        preterite: "knew",
+        past_participle: "known",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "être étendu(e), allongé(e)",
+        base: "lie",
+        preterite: "lay",
+        past_participle: "lain",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "monter, chevaucher",
+        base: "ride",
+        preterite: "rode",
+        past_participle: "ridden",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "sonner, téléphoner",
+        base: "ring",
+        preterite: "rang",
+        past_participle: "rung",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "lever (se)",
+        base: "rise",
+        preterite: "rose",
+        past_participle: "risen",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "voir",
+        base: "see",
+        preterite: "saw",
+        past_participle: "seen",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "montrer",
+        base: "show",
+        preterite: "showed",
+        past_participle: "shown",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "chanter",
+        base: "sing",
+        preterite: "sang",
+        past_participle: "sung",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "parler",
+        base: "speak",
+        preterite: "spoke",
+        past_participle: "spoken",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "dérober",
+        base: "steal",
+        preterite: "stole",
+        past_participle: "stolen",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "jurer",
+        base: "swear",
+        preterite: "swore",
+        past_participle: "sworn",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "nager",
+        base: "swim",
+        preterite: "swam",
+        past_participle: "swum",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "prendre",
+        base: "take",
+        preterite: "took",
+        past_participle: "taken",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "jeter",
+        base: "throw",
+        preterite: "threw",
+        past_participle: "thrown",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "réveiller (se)",
+        base: "wake",
+        preterite: "woke",
+        past_participle: "woken",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "porter",
+        base: "wear",
+        preterite: "wore",
+        past_participle: "worn",
+        category: "3 formes différentes",
+    },
+    Verb {
+        french: "écrire",
+        base: "write",
+        preterite: "wrote",
+        past_participle: "written",
+        category: "3 formes différentes",
+    },
+];
+
+struct App {
+    remaining: Vec<Verb>,
+    current: Option<Verb>,
+    revealed: bool,
+    completed: usize,
+    muted: bool,
+    feedback: String,
+    speech_request_id: Arc<AtomicU64>,
+}
+
+impl App {
+    fn new() -> Self {
+        let mut remaining = VERBS.to_vec();
+        remaining.shuffle(&mut rng());
+        let current = remaining.first().copied();
+        Self {
+            remaining,
+            current,
+            revealed: false,
+            completed: 0,
+            muted: true,
+            feedback: String::new(),
+            speech_request_id: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn restart(&mut self) {
+        self.remaining = VERBS.to_vec();
+        self.remaining.shuffle(&mut rng());
+        self.current = self.remaining.first().copied();
+        self.completed = 0;
+        self.revealed = false;
+        self.feedback = "Nouvelle session démarrée !".to_string();
+    }
+
+    fn reveal(&mut self) {
+        if self.current.is_some() && !self.revealed {
+            self.revealed = true;
+            self.feedback.clear();
+            self.speak();
+        }
+    }
+
+    fn speak(&mut self) {
+        if self.muted {
+            return;
+        }
+        let Some(verb) = self.current else { return };
+        if !self.revealed {
+            return;
+        }
+        let text = format!(
+            "{}, {}, {}.",
+            verb.base.replace(" / ", " or ").replace('/', " or "),
+            verb.preterite.replace(" / ", " or ").replace('/', " or "),
+            verb.past_participle
+                .replace(" / ", " or ")
+                .replace('/', " or ")
+        );
+        let id = self.speech_request_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let counter = Arc::clone(&self.speech_request_id);
+        thread::spawn(move || {
+            if counter.load(Ordering::SeqCst) != id {
+                return;
+            }
+            if let Ok(engine) = which("spd-say") {
+                let _ = Command::new(engine).args(["-l", "en", "-w", &text]).spawn();
+            } else if let Ok(engine) = which("say") {
+                let _ = Command::new(engine).arg(&text).spawn();
+            }
+        });
+    }
+
+    fn answer_yes(&mut self) {
+        if !self.revealed {
+            return;
+        }
+        if let Some(known) = self.current {
+            self.remaining.retain(|verb| verb.base != known.base);
+            self.completed += 1;
+            self.feedback = format!("✔ « {} » retiré de la liste à réviser.", known.base);
+        }
+        self.revealed = false;
+        self.pick_next(None);
+    }
+
+    fn answer_no(&mut self) {
+        if !self.revealed {
+            return;
+        }
+        if let Some(missed) = self.current {
+            self.feedback = format!("↻ « {} » reste dans la liste à réviser.", missed.base);
+            self.pick_next(Some(missed));
+        }
+        self.revealed = false;
+    }
+
+    fn pick_next(&mut self, exclude: Option<Verb>) {
+        if self.remaining.is_empty() {
+            self.current = None;
+        } else if let Some(excluded) = exclude {
+            let candidates: Vec<_> = self
+                .remaining
+                .iter()
+                .copied()
+                .filter(|verb| verb.base != excluded.base)
+                .collect();
+            self.current = if candidates.is_empty() {
+                self.remaining.first().copied()
+            } else {
+                candidates.choose(&mut rng()).copied()
+            };
+        } else {
+            self.current = self.remaining.first().copied();
+        }
+    }
+}
+
+fn which(name: &str) -> Result<String, ()> {
+    let path = std::env::var_os("PATH").ok_or(())?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Ok(candidate.to_string_lossy().into_owned());
+        }
+    }
+    Err(())
+}
+
+fn ui(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    let chunks = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(12),
+        Constraint::Length(3),
+    ])
+    .split(area);
+
+    let stats = format!(
+        "Verbes restants : {} / {}   |   Validés : {}",
+        app.remaining.len(),
+        VERBS.len(),
+        app.completed
+    );
+    frame.render_widget(
+        Paragraph::new(stats)
+            .alignment(Alignment::Center)
+            .style(Style::new().fg(Color::Rgb(148, 163, 184))),
+        chunks[0],
+    );
+
+    let card = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::new().fg(Color::Rgb(56, 189, 248)))
+        .title(" Révision Verbes Irréguliers ");
+    let inner = card.inner(chunks[1]);
+    frame.render_widget(card, chunks[1]);
+
+    let rows = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(2),
+        Constraint::Length(4),
+        Constraint::Length(2),
+        Constraint::Length(2),
+    ])
+    .split(inner);
+
+    if let Some(verb) = app.current {
+        frame.render_widget(
+            Paragraph::new("TRADUCTION EN FRANÇAIS")
+                .alignment(Alignment::Center)
+                .style(
+                    Style::new()
+                        .fg(Color::Rgb(56, 189, 248))
+                        .add_modifier(Modifier::BOLD),
+                ),
+            rows[0],
+        );
+        frame.render_widget(
+            Paragraph::new(format!("« {} »", verb.french))
+                .alignment(Alignment::Center)
+                .style(Style::new().fg(Color::White).add_modifier(Modifier::BOLD)),
+            rows[1],
+        );
+        let category = format!(
+            "Catégorie : {} — Réfléchis puis écoute ou dis les conjugaisons à l'oral.",
+            verb.category
+        );
+        frame.render_widget(
+            Paragraph::new(category).alignment(Alignment::Center),
+            rows[2],
+        );
+        if app.revealed {
+            let solution = Line::from(vec![
+                Span::raw("Base verbale : "),
+                Span::styled(
+                    verb.base,
+                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("   •   Prétérit : "),
+                Span::styled(
+                    verb.preterite,
+                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("   •   Participe passé : "),
+                Span::styled(
+                    verb.past_participle,
+                    Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+                ),
+            ]);
+            frame.render_widget(
+                Paragraph::new(solution)
+                    .alignment(Alignment::Center)
+                    .wrap(Wrap { trim: true }),
+                rows[3],
+            );
+            frame.render_widget(
+                Paragraph::new("Connaissais-tu ce verbe ?  (O = Oui, retirer  /  N = Non, garder)")
+                    .alignment(Alignment::Center)
+                    .style(Style::new().fg(Color::Yellow)),
+                rows[4],
+            );
+        } else {
+            frame.render_widget(
+                Paragraph::new(
+                    "Conjugaisons masquées — appuie sur ESPACE pour afficher la solution.",
+                )
+                .alignment(Alignment::Center)
+                .style(Style::new().fg(Color::DarkGray)),
+                rows[3],
+            );
+        }
+    } else {
+        frame.render_widget(
+            Paragraph::new("🎉 Bravo ! Tous les verbes ont été validés !")
+                .alignment(Alignment::Center)
+                .style(Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)),
+            rows[1],
+        );
+    }
+
+    if !app.feedback.is_empty() {
+        let feedback = Paragraph::new(app.feedback.as_str()).alignment(Alignment::Center);
+        let feedback_area = ratatui::layout::Rect::new(
+            chunks[1].x,
+            chunks[1].bottom().saturating_sub(2),
+            chunks[1].width,
+            1,
+        );
+        frame.render_widget(feedback, feedback_area);
+    }
+
+    let help = format!(
+        "ESPACE : Afficher   |   L : Lire   |   M : Diction {}   |   O/N : Connu/À revoir   |   R : Recommencer   |   Q : Quitter",
+        if app.muted { "muette" } else { "activée" }
+    );
+    frame.render_widget(
+        Paragraph::new(help).alignment(Alignment::Center).block(
+            Block::default()
+                .borders(Borders::TOP)
+                .border_style(Style::new().fg(Color::DarkGray)),
+        ),
+        chunks[2],
+    );
+}
+
+fn main() -> io::Result<()> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen)?;
+    let backend = ratatui::backend::CrosstermBackend::new(stdout);
+    let mut terminal = ratatui::Terminal::new(backend)?;
+    let mut app = App::new();
+
+    loop {
+        terminal.draw(|frame| ui(frame, &app))?;
+        if event::poll(std::time::Duration::from_millis(100))?
+            && let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+        {
+            match key.code {
+                KeyCode::Char(' ') => app.reveal(),
+                KeyCode::Char('l') | KeyCode::Char('L') => app.speak(),
+                KeyCode::Char('m') | KeyCode::Char('M') => {
+                    app.muted = !app.muted;
+                    app.feedback = if app.muted {
+                        "Diction désactivée.".to_string()
+                    } else {
+                        "Diction activée.".to_string()
+                    };
+                }
+                KeyCode::Char('o')
+                | KeyCode::Char('O')
+                | KeyCode::Char('y')
+                | KeyCode::Char('Y') => app.answer_yes(),
+                KeyCode::Char('n') | KeyCode::Char('N') => app.answer_no(),
+                KeyCode::Char('r') | KeyCode::Char('R') => app.restart(),
+                KeyCode::Char('q') | KeyCode::Char('Q') | KeyCode::Esc => break,
+                KeyCode::Char('c')
+                    if key
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    terminal.show_cursor()?;
+    Ok(())
+}
