@@ -33,29 +33,63 @@ VERBS: list[IrregularVerb] = [
     IrregularVerb("placer, installer", "set", "set", "set", "3 formes identiques"),
     IrregularVerb("fermer", "shut", "shut", "shut", "3 formes identiques"),
     # Prétérit et participe passé identiques (p. 144)
-    IrregularVerb("apporter", "bring", "brought", "brought", "Prétérit = Participe passé"),
-    IrregularVerb("construire", "build", "built", "built", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "apporter", "bring", "brought", "brought", "Prétérit = Participe passé"
+    ),
+    IrregularVerb(
+        "construire", "build", "built", "built", "Prétérit = Participe passé"
+    ),
     IrregularVerb("acheter", "buy", "bought", "bought", "Prétérit = Participe passé"),
-    IrregularVerb("attraper", "catch", "caught", "caught", "Prétérit = Participe passé"),
-    IrregularVerb("rêver", "dream", "dreamt / dreamed", "dreamt / dreamed", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "attraper", "catch", "caught", "caught", "Prétérit = Participe passé"
+    ),
+    IrregularVerb(
+        "rêver",
+        "dream",
+        "dreamt / dreamed",
+        "dreamt / dreamed",
+        "Prétérit = Participe passé",
+    ),
     IrregularVerb("nourrir", "feed", "fed", "fed", "Prétérit = Participe passé"),
-    IrregularVerb("sentir (se), éprouver", "feel", "felt", "felt", "Prétérit = Participe passé"),
-    IrregularVerb("battre (se), combattre", "fight", "fought", "fought", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "sentir (se), éprouver", "feel", "felt", "felt", "Prétérit = Participe passé"
+    ),
+    IrregularVerb(
+        "battre (se), combattre",
+        "fight",
+        "fought",
+        "fought",
+        "Prétérit = Participe passé",
+    ),
     IrregularVerb("trouver", "find", "found", "found", "Prétérit = Participe passé"),
     IrregularVerb("obtenir", "get", "got", "got", "Prétérit = Participe passé"),
-    IrregularVerb("accrocher, suspendre", "hang", "hung", "hung", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "accrocher, suspendre", "hang", "hung", "hung", "Prétérit = Participe passé"
+    ),
     IrregularVerb("avoir", "have", "had", "had", "Prétérit = Participe passé"),
     IrregularVerb("entendre", "hear", "heard", "heard", "Prétérit = Participe passé"),
     IrregularVerb("tenir", "hold", "held", "held", "Prétérit = Participe passé"),
     IrregularVerb("garder", "keep", "kept", "kept", "Prétérit = Participe passé"),
     IrregularVerb("mener, guider", "lead", "led", "led", "Prétérit = Participe passé"),
-    IrregularVerb("apprendre", "learn", "learnt / learned", "learnt / learned", "Prétérit = Participe passé"),
-    IrregularVerb("laisser, partir", "leave", "left", "left", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "apprendre",
+        "learn",
+        "learnt / learned",
+        "learnt / learned",
+        "Prétérit = Participe passé",
+    ),
+    IrregularVerb(
+        "laisser, partir", "leave", "left", "left", "Prétérit = Participe passé"
+    ),
     IrregularVerb("prêter", "lend", "lent", "lent", "Prétérit = Participe passé"),
     IrregularVerb("perdre", "lose", "lost", "lost", "Prétérit = Participe passé"),
-    IrregularVerb("faire, fabriquer", "make", "made", "made", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "faire, fabriquer", "make", "made", "made", "Prétérit = Participe passé"
+    ),
     IrregularVerb("signifier", "mean", "meant", "meant", "Prétérit = Participe passé"),
-    IrregularVerb("rencontrer (se)", "meet", "met", "met", "Prétérit = Participe passé"),
+    IrregularVerb(
+        "rencontrer (se)", "meet", "met", "met", "Prétérit = Participe passé"
+    ),
     IrregularVerb("payer", "pay", "paid", "paid", "Prétérit = Participe passé"),
     IrregularVerb("dire", "say", "said", "said", "Prétérit = Participe passé"),
     IrregularVerb("envoyer", "send", "sent", "sent", "Prétérit = Participe passé"),
@@ -65,13 +99,17 @@ VERBS: list[IrregularVerb] = [
     IrregularVerb("venir", "come", "came", "come", "2 formes identiques"),
     IrregularVerb("courir", "run", "ran", "run", "2 formes identiques"),
     IrregularVerb("dormir", "sleep", "slept", "slept", "2 formes identiques"),
-    IrregularVerb("dépenser, passer du temps", "spend", "spent", "spent", "2 formes identiques"),
+    IrregularVerb(
+        "dépenser, passer du temps", "spend", "spent", "spent", "2 formes identiques"
+    ),
     IrregularVerb("être debout", "stand", "stood", "stood", "2 formes identiques"),
     IrregularVerb("balayer", "sweep", "swept", "swept", "2 formes identiques"),
     IrregularVerb("enseigner", "teach", "taught", "taught", "2 formes identiques"),
     IrregularVerb("dire, raconter", "tell", "told", "told", "2 formes identiques"),
     IrregularVerb("penser", "think", "thought", "thought", "2 formes identiques"),
-    IrregularVerb("comprendre", "understand", "understood", "understood", "2 formes identiques"),
+    IrregularVerb(
+        "comprendre", "understand", "understood", "understood", "2 formes identiques"
+    ),
     IrregularVerb("gagner", "win", "won", "won", "2 formes identiques"),
     # Trois formes différentes (p. 145)
     IrregularVerb("être", "be", "was / were", "been", "3 formes différentes"),
@@ -93,8 +131,12 @@ VERBS: list[IrregularVerb] = [
     IrregularVerb("grandir, pousser", "grow", "grew", "grown", "3 formes différentes"),
     IrregularVerb("cacher", "hide", "hid", "hidden", "3 formes différentes"),
     IrregularVerb("connaître, savoir", "know", "knew", "known", "3 formes différentes"),
-    IrregularVerb("être étendu(e), allongé(e)", "lie", "lay", "lain", "3 formes différentes"),
-    IrregularVerb("monter, chevaucher", "ride", "rode", "ridden", "3 formes différentes"),
+    IrregularVerb(
+        "être étendu(e), allongé(e)", "lie", "lay", "lain", "3 formes différentes"
+    ),
+    IrregularVerb(
+        "monter, chevaucher", "ride", "rode", "ridden", "3 formes différentes"
+    ),
     IrregularVerb("sonner, téléphoner", "ring", "rang", "rung", "3 formes différentes"),
     IrregularVerb("lever (se)", "rise", "rose", "risen", "3 formes différentes"),
     IrregularVerb("voir", "see", "saw", "seen", "3 formes différentes"),
@@ -212,10 +254,12 @@ class IrregularVerbsApp(App):
         super().__init__()
         self.remaining: list[IrregularVerb] = list(VERBS)
         random.shuffle(self.remaining)
-        self.current_verb: IrregularVerb | None = self.remaining[0] if self.remaining else None
+        self.current_verb: IrregularVerb | None = (
+            self.remaining[0] if self.remaining else None
+        )
         self.completed_count: int = 0
         self._speech_request_id = 0
-        self.muted = False
+        self.muted = True
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -269,7 +313,9 @@ class IrregularVerbsApp(App):
 
         if self.current_verb is None:
             french_word.update("🎉 Bravo ! Tous les verbes ont été validés !")
-            spoken_hint.update("Tu peux recommencer une session ou quitter le programme.")
+            spoken_hint.update(
+                "Tu peux recommencer une session ou quitter le programme."
+            )
             solution_box.update("")
             question_box.update("")
             feedback_box.update(self.feedback)
@@ -287,7 +333,9 @@ class IrregularVerbsApp(App):
         )
 
         if not self.revealed:
-            solution_box.update("[dim]Conjugaisons masquées — appuie sur ESPACE pour afficher la solution.[/dim]")
+            solution_box.update(
+                "[dim]Conjugaisons masquées — appuie sur ESPACE pour afficher la solution.[/dim]"
+            )
             question_box.update("")
         else:
             solution_box.update(
@@ -295,7 +343,9 @@ class IrregularVerbsApp(App):
                 f"[bold #f8fafc]Prétérit :[/bold #f8fafc] [bold #4ade80]{v.preterite}[/bold #4ade80]   •   "
                 f"[bold #f8fafc]Participe passé :[/bold #f8fafc] [bold #4ade80]{v.past_participle}[/bold #4ade80]"
             )
-            question_box.update("Connaissais-tu ce verbe ?  ([bold #4ade80]O[/bold #4ade80] = Oui, retirer  /  [bold #f87171]N[/bold #f87171] = Non, garder)")
+            question_box.update(
+                "Connaissais-tu ce verbe ?  ([bold #4ade80]O[/bold #4ade80] = Oui, retirer  /  [bold #f87171]N[/bold #f87171] = Non, garder)"
+            )
 
         feedback_box.update(self.feedback)
 
