@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io;
 use std::process::Command;
 use std::sync::{
@@ -5,6 +6,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind},
@@ -616,6 +618,13 @@ const VERBS: &[Verb] = &[
     },
 ];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Progress {
+    streak: u32,
+    interval_seconds: u64,
+    due_at: i64,
+}
+
 struct App {
     remaining: Vec<Verb>,
     current: Option<Verb>,
@@ -623,9 +632,44 @@ struct App {
     answers: [String; 2],
     focused_answer: usize,
     completed: usize,
+    session_total: usize,
+    progress: HashMap<&'static str, Progress>,
     muted: bool,
     feedback: String,
     speech_request_id: Arc<AtomicU64>,
+}
+
+fn initial_progress() -> HashMap<&'static str, Progress> {
+    VERBS
+        .iter()
+        .map(|verb| (verb.base, Progress::default()))
+        .collect()
+}
+
+fn unix_time_seconds() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(duration) => duration.as_secs() as i64,
+        Err(error) => -(error.duration().as_secs() as i64),
+    }
+}
+
+fn apply_review(progress: &mut Progress, correct: bool, now: i64) {
+    if correct {
+        progress.streak = progress.streak.saturating_add(1);
+        progress.interval_seconds = match progress.streak {
+            1 => 24 * 60 * 60,
+            2 => 3 * 24 * 60 * 60,
+            3 => 7 * 24 * 60 * 60,
+            _ => progress
+                .interval_seconds
+                .saturating_mul(2)
+                .min(30 * 24 * 60 * 60),
+        };
+    } else {
+        progress.streak = 0;
+        progress.interval_seconds = 10 * 60;
+    }
+    progress.due_at = now.saturating_add(progress.interval_seconds as i64);
 }
 
 fn matches_form(answer: &str, expected: &str) -> bool {
@@ -647,9 +691,16 @@ fn speech_text(verb: Verb) -> String {
 
 impl App {
     fn new() -> Self {
-        let mut remaining = VERBS.to_vec();
+        let progress = initial_progress();
+        let now = unix_time_seconds();
+        let mut remaining: Vec<_> = VERBS
+            .iter()
+            .copied()
+            .filter(|verb| progress[verb.base].due_at <= now)
+            .collect();
         remaining.shuffle(&mut rng());
         let current = remaining.first().copied();
+        let session_total = remaining.len();
         Self {
             remaining,
             current,
@@ -657,6 +708,8 @@ impl App {
             answers: [String::new(), String::new()],
             focused_answer: 0,
             completed: 0,
+            session_total,
+            progress,
             muted: true,
             feedback: String::new(),
             speech_request_id: Arc::new(AtomicU64::new(0)),
@@ -664,10 +717,16 @@ impl App {
     }
 
     fn restart(&mut self) {
-        self.remaining = VERBS.to_vec();
+        let now = unix_time_seconds();
+        self.remaining = VERBS
+            .iter()
+            .copied()
+            .filter(|verb| self.progress[verb.base].due_at <= now)
+            .collect();
         self.remaining.shuffle(&mut rng());
         self.current = self.remaining.first().copied();
         self.completed = 0;
+        self.session_total = self.remaining.len();
         self.revealed = false;
         self.answers = [String::new(), String::new()];
         self.focused_answer = 0;
@@ -676,6 +735,13 @@ impl App {
 
     fn reveal(&mut self) {
         if self.current.is_some() && !self.revealed {
+            if let Some(verb) = self.current {
+                apply_review(
+                    self.progress.entry(verb.base).or_default(),
+                    false,
+                    unix_time_seconds(),
+                );
+            }
             self.revealed = true;
             self.feedback = "Solution affichée sans réponse.".to_string();
             self.speak();
@@ -693,6 +759,11 @@ impl App {
         }
         let correct = matches_form(&self.answers[0], verb.preterite)
             && matches_form(&self.answers[1], verb.past_participle);
+        apply_review(
+            self.progress.entry(verb.base).or_default(),
+            correct,
+            unix_time_seconds(),
+        );
         self.revealed = true;
         self.feedback = if correct {
             "Bonne réponse ! Appuie sur Entrée pour continuer.".to_string()
@@ -762,9 +833,9 @@ fn ui(frame: &mut Frame, app: &App) {
     .split(area);
 
     let stats = format!(
-        "Verbes restants : {} / {}   |   Validés : {}",
+        "À réviser aujourd'hui : {} / {}   |   Terminés : {}",
         app.remaining.len(),
-        VERBS.len(),
+        app.session_total,
         app.completed
     );
     frame.render_widget(
@@ -878,10 +949,21 @@ fn ui(frame: &mut Frame, app: &App) {
             );
         }
     } else {
+        let (message, color) = if app.session_total == 0 {
+            (
+                "Aucun verbe à réviser pour le moment. Reviens plus tard !",
+                Color::Cyan,
+            )
+        } else {
+            (
+                "🎉 Bravo ! Tous les verbes de la session ont été révisés !",
+                Color::Green,
+            )
+        };
         frame.render_widget(
-            Paragraph::new("🎉 Bravo ! Tous les verbes de la session ont été révisés !")
+            Paragraph::new(message)
                 .alignment(Alignment::Center)
-                .style(Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                .style(Style::new().fg(color).add_modifier(Modifier::BOLD)),
             rows[1],
         );
     }
@@ -992,6 +1074,8 @@ mod tests {
             answers: [String::new(), String::new()],
             focused_answer: 0,
             completed: 0,
+            session_total: verbs.len(),
+            progress: initial_progress(),
             muted: true,
             feedback: String::new(),
             speech_request_id: Arc::new(AtomicU64::new(0)),
@@ -1057,6 +1141,33 @@ mod tests {
         assert!(matches_form("WAS", "was / were"));
         assert!(matches_form(" dreamed ", "dreamt / dreamed"));
         assert!(!matches_form("dream", "dreamt / dreamed"));
+    }
+
+    #[test]
+    fn correct_reviews_increase_the_spacing_interval() {
+        let mut progress = Progress::default();
+        apply_review(&mut progress, true, 100);
+        assert_eq!(progress.streak, 1);
+        assert_eq!(progress.interval_seconds, 24 * 60 * 60);
+        assert_eq!(progress.due_at, 100 + 24 * 60 * 60);
+
+        let due_at = progress.due_at;
+        apply_review(&mut progress, true, due_at);
+        assert_eq!(progress.streak, 2);
+        assert_eq!(progress.interval_seconds, 3 * 24 * 60 * 60);
+    }
+
+    #[test]
+    fn incorrect_reviews_reset_the_streak_and_schedule_a_short_retry() {
+        let mut progress = Progress {
+            streak: 4,
+            interval_seconds: 14 * 24 * 60 * 60,
+            due_at: 0,
+        };
+        apply_review(&mut progress, false, 100);
+        assert_eq!(progress.streak, 0);
+        assert_eq!(progress.interval_seconds, 10 * 60);
+        assert_eq!(progress.due_at, 100 + 10 * 60);
     }
 
     #[test]
