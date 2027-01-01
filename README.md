@@ -8,7 +8,7 @@ Application Rust en terminal pour réviser les verbes irréguliers anglais : aff
 cargo run --release
 ```
 
-La lecture à voix haute nécessite `spd-say` (Linux) ou `say` (macOS). Sans moteur vocal, l'application reste utilisable en mode silencieux.
+La lecture à voix haute nécessite `spd-say` (Linux) ou `say` (macOS). En leur absence, l'application signale le problème et reste utilisable sans diction.
 
 La progression est enregistrée dans `anglais/progress.tsv`, sous `XDG_STATE_HOME` si défini, sinon sous `APPDATA` ou `~/.local/state`. Une bonne réponse espace les révisions (1, 3, 7 jours, puis jusqu'à 30 jours) ; une erreur programme une nouvelle révision après 10 minutes.
 

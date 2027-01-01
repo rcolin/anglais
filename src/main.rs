@@ -4,11 +4,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
-use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crossterm::{
@@ -640,7 +635,6 @@ struct App {
     state_path: Option<PathBuf>,
     muted: bool,
     feedback: String,
-    speech_request_id: Arc<AtomicU64>,
 }
 
 fn initial_progress() -> HashMap<&'static str, Progress> {
@@ -838,7 +832,6 @@ impl App {
             state_path: Some(state_path),
             muted: true,
             feedback: String::new(),
-            speech_request_id: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -933,30 +926,48 @@ impl App {
             return;
         }
         let text = speech_text(verb);
-        let id = self.speech_request_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let counter = Arc::clone(&self.speech_request_id);
-        thread::spawn(move || {
-            if counter.load(Ordering::SeqCst) != id {
-                return;
-            }
-            if let Ok(engine) = which("spd-say") {
-                let _ = Command::new(engine).args(["-l", "en", "-w", &text]).spawn();
-            } else if let Ok(engine) = which("say") {
-                let _ = Command::new(engine).arg(&text).spawn();
-            }
-        });
+        let result = if let Ok(engine) = which("spd-say") {
+            Command::new(engine).args(["-l", "en", "-w", &text]).spawn()
+        } else if let Ok(engine) = which("say") {
+            Command::new(engine).arg(&text).spawn()
+        } else {
+            self.feedback =
+                "Aucun moteur vocal détecté. Installe spd-say (Linux) ou say (macOS).".to_string();
+            return;
+        };
+        if let Err(error) = result {
+            self.feedback = format!("Impossible de lancer la diction : {error}");
+        }
     }
 }
 
-fn which(name: &str) -> Result<String, ()> {
-    let path = std::env::var_os("PATH").ok_or(())?;
+fn which(name: &str) -> io::Result<PathBuf> {
+    let path = std::env::var_os("PATH").ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "variable d’environnement PATH absente",
+        )
+    })?;
     for dir in std::env::split_paths(&path) {
         let candidate = dir.join(name);
         if candidate.is_file() {
-            return Ok(candidate.to_string_lossy().into_owned());
+            return Ok(candidate);
         }
     }
-    Err(())
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("{name} introuvable dans PATH"),
+    ))
+}
+
+struct TerminalRestore;
+
+impl Drop for TerminalRestore {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let mut stdout = io::stdout();
+        let _ = execute!(stdout, LeaveAlternateScreen, crossterm::cursor::Show);
+    }
 }
 
 fn ui(frame: &mut Frame, app: &App) {
@@ -1130,6 +1141,7 @@ fn ui(frame: &mut Frame, app: &App) {
 }
 
 fn main() -> io::Result<()> {
+    let _restore_terminal = TerminalRestore;
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -1191,9 +1203,6 @@ fn main() -> io::Result<()> {
         }
     }
 
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
     Ok(())
 }
 
@@ -1215,7 +1224,6 @@ mod tests {
             state_path: None,
             muted: true,
             feedback: String::new(),
-            speech_request_id: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -1341,6 +1349,22 @@ mod tests {
         let error = load_progress(&path).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn progress_write_failures_are_shown_in_feedback() {
+        let blocker = std::env::temp_dir().join(format!(
+            "anglais-progress-blocker-{}-{}",
+            std::process::id(),
+            unix_time_seconds()
+        ));
+        std::fs::write(&blocker, "not a directory").unwrap();
+        let mut app = app_with(&VERBS[..1]);
+        app.state_path = Some(blocker.join("progress.tsv"));
+        app.answers = ["cost".to_string(), "cost".to_string()];
+        app.submit_answer();
+        assert!(app.feedback.contains("Erreur de sauvegarde"));
+        std::fs::remove_file(blocker).unwrap();
     }
 
     #[test]
