@@ -10,6 +10,8 @@ cargo run --release
 
 La lecture à voix haute nécessite `spd-say` (Linux) ou `say` (macOS). Sans moteur vocal, l'application reste utilisable en mode silencieux.
 
+La progression est enregistrée dans `anglais/progress.tsv`, sous `XDG_STATE_HOME` si défini, sinon sous `APPDATA` ou `~/.local/state`. Une bonne réponse espace les révisions (1, 3, 7 jours, puis jusqu'à 30 jours) ; une erreur programme une nouvelle révision après 10 minutes.
+
 ## Raccourcis
 
 | Touche | Action |

@@ -1,5 +1,8 @@
 use std::collections::HashMap;
-use std::io;
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{
     Arc,
@@ -634,6 +637,7 @@ struct App {
     completed: usize,
     session_total: usize,
     progress: HashMap<&'static str, Progress>,
+    state_path: Option<PathBuf>,
     muted: bool,
     feedback: String,
     speech_request_id: Arc<AtomicU64>,
@@ -651,6 +655,126 @@ fn unix_time_seconds() -> i64 {
         Ok(duration) => duration.as_secs() as i64,
         Err(error) => -(error.duration().as_secs() as i64),
     }
+}
+
+fn progress_file_path() -> io::Result<PathBuf> {
+    if let Some(path) = std::env::var_os("XDG_STATE_HOME") {
+        return Ok(PathBuf::from(path).join("anglais").join("progress.tsv"));
+    }
+    if let Some(path) = std::env::var_os("APPDATA") {
+        return Ok(PathBuf::from(path).join("anglais").join("progress.tsv"));
+    }
+    if let Some(path) = std::env::var_os("HOME") {
+        return Ok(PathBuf::from(path)
+            .join(".local")
+            .join("state")
+            .join("anglais")
+            .join("progress.tsv"));
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "impossible de trouver un répertoire de données utilisateur",
+    ))
+}
+
+fn load_progress(path: &Path) -> io::Result<HashMap<&'static str, Progress>> {
+    let mut progress = initial_progress();
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(progress),
+        Err(error) => return Err(error),
+    };
+    let mut lines = BufReader::new(file).lines();
+    let header = lines
+        .next()
+        .transpose()?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "fichier de progression vide"))?;
+    if header != "anglais-progress-v1" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "version du fichier de progression inconnue",
+        ));
+    }
+
+    let mut seen = HashSet::new();
+    for (index, line) in lines.enumerate() {
+        let line_number = index + 2;
+        let line = line?;
+        let fields: Vec<_> = line.split('\t').collect();
+        if fields.len() != 4 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("ligne {line_number} invalide dans le fichier de progression"),
+            ));
+        }
+        let Some(verb) = VERBS.iter().find(|verb| verb.base == fields[0]) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("verbe inconnu à la ligne {line_number}"),
+            ));
+        };
+        if !seen.insert(verb.base) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("verbe dupliqué à la ligne {line_number}"),
+            ));
+        }
+        let stored = Progress {
+            streak: fields[1].parse().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("série invalide à la ligne {line_number}"),
+                )
+            })?,
+            interval_seconds: fields[2].parse().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("intervalle invalide à la ligne {line_number}"),
+                )
+            })?,
+            due_at: fields[3].parse().map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("échéance invalide à la ligne {line_number}"),
+                )
+            })?,
+        };
+        progress.insert(verb.base, stored);
+    }
+    Ok(progress)
+}
+
+fn save_progress(path: &Path, progress: &HashMap<&'static str, Progress>) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "le chemin de progression doit avoir un répertoire parent",
+        )
+    })?;
+    fs::create_dir_all(parent)?;
+    let temporary_path = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&temporary_path)?;
+    writeln!(file, "anglais-progress-v1")?;
+    for verb in VERBS {
+        let item = progress.get(verb.base).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("progression absente pour {}", verb.base),
+            )
+        })?;
+        writeln!(
+            file,
+            "{}\t{}\t{}\t{}",
+            verb.base, item.streak, item.interval_seconds, item.due_at
+        )?;
+    }
+    file.sync_all()?;
+    drop(file);
+    fs::rename(temporary_path, path)
 }
 
 fn apply_review(progress: &mut Progress, correct: bool, now: i64) {
@@ -690,8 +814,9 @@ fn speech_text(verb: Verb) -> String {
 }
 
 impl App {
-    fn new() -> Self {
-        let progress = initial_progress();
+    fn new() -> io::Result<Self> {
+        let state_path = progress_file_path()?;
+        let progress = load_progress(&state_path)?;
         let now = unix_time_seconds();
         let mut remaining: Vec<_> = VERBS
             .iter()
@@ -701,7 +826,7 @@ impl App {
         remaining.shuffle(&mut rng());
         let current = remaining.first().copied();
         let session_total = remaining.len();
-        Self {
+        Ok(Self {
             remaining,
             current,
             revealed: false,
@@ -710,10 +835,11 @@ impl App {
             completed: 0,
             session_total,
             progress,
+            state_path: Some(state_path),
             muted: true,
             feedback: String::new(),
             speech_request_id: Arc::new(AtomicU64::new(0)),
-        }
+        })
     }
 
     fn restart(&mut self) {
@@ -744,6 +870,7 @@ impl App {
             }
             self.revealed = true;
             self.feedback = "Solution affichée sans réponse.".to_string();
+            self.persist_progress();
             self.speak();
         }
     }
@@ -770,7 +897,16 @@ impl App {
         } else {
             "À revoir : compare ta réponse avec la solution.".to_string()
         };
+        self.persist_progress();
         self.speak();
+    }
+
+    fn persist_progress(&mut self) {
+        if let Some(path) = &self.state_path
+            && let Err(error) = save_progress(path, &self.progress)
+        {
+            self.feedback = format!("{} Erreur de sauvegarde : {error}", self.feedback);
+        }
     }
 
     fn advance(&mut self) {
@@ -999,7 +1135,7 @@ fn main() -> io::Result<()> {
     execute!(stdout, EnterAlternateScreen)?;
     let backend = ratatui::backend::CrosstermBackend::new(stdout);
     let mut terminal = ratatui::Terminal::new(backend)?;
-    let mut app = App::new();
+    let mut app = App::new()?;
 
     loop {
         terminal.draw(|frame| ui(frame, &app))?;
@@ -1076,6 +1212,7 @@ mod tests {
             completed: 0,
             session_total: verbs.len(),
             progress: initial_progress(),
+            state_path: None,
             muted: true,
             feedback: String::new(),
             speech_request_id: Arc::new(AtomicU64::new(0)),
@@ -1110,7 +1247,7 @@ mod tests {
 
     #[test]
     fn new_app_starts_with_all_verbs_and_is_muted() {
-        let app = App::new();
+        let app = app_with(VERBS);
         assert_eq!(app.remaining.len(), VERBS.len());
         assert!(app.current.is_some());
         assert_eq!(app.completed, 0);
@@ -1168,6 +1305,42 @@ mod tests {
         assert_eq!(progress.streak, 0);
         assert_eq!(progress.interval_seconds, 10 * 60);
         assert_eq!(progress.due_at, 100 + 10 * 60);
+    }
+
+    #[test]
+    fn progress_is_saved_and_loaded_for_the_whole_catalog() {
+        let path = std::env::temp_dir().join(format!(
+            "anglais-progress-test-{}-{}.tsv",
+            std::process::id(),
+            unix_time_seconds()
+        ));
+        let mut progress = initial_progress();
+        progress.insert(
+            "cost",
+            Progress {
+                streak: 3,
+                interval_seconds: 7 * 24 * 60 * 60,
+                due_at: 1234,
+            },
+        );
+
+        save_progress(&path, &progress).unwrap();
+        let loaded = load_progress(&path).unwrap();
+        assert_eq!(loaded, progress);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn malformed_progress_is_reported() {
+        let path = std::env::temp_dir().join(format!(
+            "anglais-progress-invalid-{}-{}.tsv",
+            std::process::id(),
+            unix_time_seconds()
+        ));
+        std::fs::write(&path, "invalid header\n").unwrap();
+        let error = load_progress(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
